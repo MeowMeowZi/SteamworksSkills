@@ -1,0 +1,4 @@
+interface:
+  display_name: "Steamworks"
+  short_description: "核对指定项目的 Steamworks 设置，保存草稿并逐项回读"
+  default_prompt: "用 $steamworks 核对本项目的 Steamworks 商店草稿。"
