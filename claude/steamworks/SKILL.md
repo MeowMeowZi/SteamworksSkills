@@ -1,6 +1,6 @@
 ---
 name: steamworks
-description: 为指定项目和 App 准备、核对或更新 Steamworks 商店草稿和应用设置，包括本地化文案、图片、应用名称、支持语言、内容调查和审核清单。
+description: 为指定项目和 App 准备、核对或更新 Steamworks 商店草稿和应用设置，并支持通过 SteamPipe（steamcmd）执行游戏版本构建体检、Preview 预演与安全上传。
 ---
 
 # Steamworks
@@ -37,3 +37,12 @@ node "${CLAUDE_SKILL_DIR}/scripts/resolve-apps.mjs" --project "${CLAUDE_PROJECT_
 2. 按任务查阅[原生 Steamworks 操作参考](references/native-steamworks.md)。在 `partner.steamgames.com` 的目标页面核对 App ID、产品名称和机构，再使用页面控件。
 3. 写入前读取当前值并列出实际差异。已一致的值直接记为已核对。补空白时保留并报告已有的不同值。保存前再次核对当前 App 和提交范围。
 4. 保存后重新打开每个 App 的原编辑页，逐项核对实际值和目标值。保存超时或结果不明时先回读，再决定是否补交尚缺的项目。按实际证据分别记录草稿、发布状态和清单。任务或项目要求验收清单时，在保存前后核对对应 App 的必需项。
+
+## 构建上传（SteamPipe）
+
+涉及游戏版本上传、Depot 配置或 SteamPipe 构建时，先阅读 [SteamPipe 构建上传手册](references/steampipe-upload.md)，再使用 `${CLAUDE_SKILL_DIR}/scripts/steampipe-build.mjs`：
+
+1. **只读体检**：运行 `doctor --project "${CLAUDE_PROJECT_DIR}"` 核对本机 `steamcmd` 定位（不入库 SDK 二进制）、账号名与构建目录。
+2. **安全预演**：运行 `preview`（强制 `Preview "1"` 并剥离 `SetLive`，支持 `--no-exec` 仅审查 VDF）。未登录或需 Steam Guard 时由用户在本地终端交互登录，严禁传递或写入明文密码。
+3. **确认后上传**：获得用户对 App ID、Depot、内容目录与目标测试分支的明确确认后，执行 `upload --execute`（严禁 `--set-live default`）。
+4. **后台回读**：提取 `BuildID` 后前往 `partner.steamgames.com/apps/builds/<appid>` 与 `#BuildChecklist` 回读核对。

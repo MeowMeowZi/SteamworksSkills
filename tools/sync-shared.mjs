@@ -11,8 +11,16 @@ const sharedFiles = [
     target: 'references/native-steamworks.md',
   },
   {
+    source: 'shared/references/steampipe-upload.md',
+    target: 'references/steampipe-upload.md',
+  },
+  {
     source: 'shared/scripts/resolve-apps.mjs',
     target: 'scripts/resolve-apps.mjs',
+  },
+  {
+    source: 'shared/scripts/steampipe-build.mjs',
+    target: 'scripts/steampipe-build.mjs',
   },
 ];
 

@@ -32,10 +32,12 @@ Steamworks/
 └── apps/
     ├── game/
     │   ├── store/     # 各语言标题、简介、关于此游戏 BBCode 与替代文本
-    │   └── assets/    # 商店宣传图、库资产、正文图片变体（按语言或用途命名）
+    │   ├── assets/    # 商店宣传图、库资产、正文图片变体（按语言或用途命名）
+    │   └── build/     # 可选的手写 VDF 与构建输出（output/ 建议加入 .gitignore）
     └── demo/
         ├── store/
-        └── assets/
+        ├── assets/
+        └── build/
 ```
 
 ## 5. 内容调查与 AI 披露默认口径
@@ -43,7 +45,14 @@ Steamworks/
 - Demo 内容调查默认沿用基础游戏已发布回答，**还是**独立提交，请在此明确说明。
 - 若涉及生成式人工智能披露（商店页面描述），按已核实的实际使用情况填写；未变更时保留现有调查回答。
 
-## 6. 交付与发布前必查清单
+## 6. SteamPipe 构建与分支规则
 
-- 写入操作默认仅**保存草稿**；需要「发布商店更改 / 发布 Steamworks 设置 / 提交审核 / 上线构建」时必须单次明确指令。
-- 每次写入后必须重开目标 App 编辑页逐项回读，并刷新检查「您的商店状态」与「您的构建」必需项。
+- `game` Depot 清单与产物目录：`1234561`（Windows x64）→ `Builds/Steam/Win64`；默认排除 `*.pdb`、`*.ilk` 及引擎临时调试目录。
+- `demo` Depot 清单与产物目录：`1234571`（Demo Windows x64）→ `Builds/Demo`。
+- 脚本自动推送上限：`staging` / `playtest` 等测试分支；**严禁**脚本直接推送 `default` 分支，正式上线必须在确认后通过 Steamworks 后台手动切换或独立授权。
+- 本机需单独解压官方 Steamworks SDK（如 `steamworks_sdk_165.zip`）并在 `~/.steamworks-skills/local.json` 或环境变量指定，**不要**将 `steamcmd.exe` 或密码写入项目仓库。
+
+## 7. 交付与发布前必查清单
+
+- 写入操作默认仅**保存草稿**；需要「发布商店更改 / 发布 Steamworks 设置 / 提交审核 / 上传或上线构建」时必须单次明确指令。
+- 每次写入后必须重开目标 App 编辑页逐项回读，并刷新检查「您的商店状态」与「您的构建」（`#BuildChecklist`）必需项；构建上传后需同步核对 `/apps/builds/<appid>` 中的 `BuildID` 与分支绑定。

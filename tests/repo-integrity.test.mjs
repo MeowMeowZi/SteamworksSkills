@@ -69,6 +69,7 @@ test('JSON Schema 合法且示例配置可被 resolve-apps.mjs 正常解析', ()
   const schema = JSON.parse(readFileSync(schemaPath, 'utf8'));
   assert.equal(schema.type, 'object');
   assert.ok(schema.properties?.apps);
+  assert.ok(schema.properties?.apps?.additionalProperties?.properties?.build);
 
   const res = spawnSync(
     process.execPath,
@@ -83,6 +84,15 @@ test('JSON Schema 合法且示例配置可被 resolve-apps.mjs 正常解析', ()
   const parsed = JSON.parse(res.stdout);
   assert.equal(parsed.targets.length, 2);
   assert.equal(parsed.targets[1].parent, 'game');
+  assert.ok(parsed.targets[0].build?.depots?.['1234561']);
+
+  const steampipeHelp = spawnSync(
+    process.execPath,
+    [join(rootDir, 'antigravity', 'steamworks', 'scripts', 'steampipe-build.mjs'), '--help'],
+    { encoding: 'utf8', cwd: rootDir },
+  );
+  assert.equal(steampipeHelp.status, 0, steampipeHelp.stderr);
+  assert.match(steampipeHelp.stdout, /用法：node steampipe-build\.mjs/);
 });
 
 test('仓库所有文本文件统一使用 LF 换行符（无 CRLF）', () => {

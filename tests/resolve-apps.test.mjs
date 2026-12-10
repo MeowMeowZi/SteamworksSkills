@@ -242,3 +242,90 @@ test('拒绝空白 --app、无效 App ID 与不存在的 --project', () => {
   assert.equal(missingProject.status, 1);
   assert.match(missingProject.stderr, /项目根目录不存在/);
 });
+
+test('支持解析带 build 配置的 App 与 buildDir 输出', () => {
+  withTempProject((project) => {
+    writeJson(join(project, 'steamworks.json'), {
+      apps: {
+        game: {
+          appid: 1234560,
+          label: '正式版',
+          build: {
+            contentRoot: 'Builds/Steam',
+            buildOutput: 'Builds/Output',
+            branch: 'staging',
+            account: 'studio_bot',
+            exclusions: ['*.pdb', '*.ilk'],
+            depots: {
+              1234561: {
+                label: 'Windows',
+                fileMappings: [
+                  { localPath: 'Win64/*', depotPath: '.', recursive: true },
+                ],
+                exclusions: ['*.log'],
+              },
+            },
+          },
+        },
+        demo: {
+          appid: 1234570,
+          parent: 'game',
+          build: {
+            vdf: 'Steamworks/apps/demo/build/app_build_1234570.vdf',
+          },
+        },
+      },
+      contentDir: 'Steamworks',
+    });
+
+    const res = runResolver(['--project', project, '--app', 'game', '--app', 'demo']);
+    assert.equal(res.status, 0, res.stderr);
+    const output = JSON.parse(res.stdout);
+    assert.equal(output.targets[0].buildDir, join(resolve(project, 'Steamworks'), 'apps', 'game', 'build'));
+    assert.equal(output.targets[0].build.branch, 'staging');
+    assert.equal(output.targets[0].build.depots['1234561'].fileMappings[0].localPath, 'Win64/*');
+    assert.equal(output.targets[1].build.vdf, 'Steamworks/apps/demo/build/app_build_1234570.vdf');
+  });
+});
+
+test('拦截 build 中非法 branch=default、敏感凭据字段、无效 Depot ID 与空排除项', () => {
+  withTempProject((project) => {
+    for (const branch of ['default', 'Default', 'DEFAULT']) {
+      writeJson(join(project, 'steamworks.json'), {
+        apps: {
+          game: { appid: 1000, build: { branch } },
+        },
+      });
+      const res = runResolver(['--project', project]);
+      assert.equal(res.status, 1);
+      assert.match(res.stderr, /禁止设为 default/);
+    }
+
+    writeJson(join(project, 'steamworks.json'), {
+      apps: {
+        game: { appid: 1000, build: { password: 'leak' } },
+      },
+    });
+    const secretRes = runResolver(['--project', project]);
+    assert.equal(secretRes.status, 1);
+    assert.match(secretRes.stderr, /安全拦截/);
+
+    writeJson(join(project, 'steamworks.json'), {
+      apps: {
+        game: { appid: 1000, build: { depots: { abc: {} } } },
+      },
+    });
+    const depotRes = runResolver(['--project', project]);
+    assert.equal(depotRes.status, 1);
+    assert.match(depotRes.stderr, /Depot ID/);
+
+    writeJson(join(project, 'steamworks.json'), {
+      apps: {
+        game: { appid: 1000, build: { exclusions: ['   '] } },
+      },
+    });
+    const emptyExc = runResolver(['--project', project]);
+    assert.equal(emptyExc.status, 1);
+    assert.match(emptyExc.stderr, /需要非空文本/);
+  });
+});

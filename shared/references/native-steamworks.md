@@ -79,7 +79,7 @@
 
 - 宣传图、截图类别、库资产和徽标位置按目标 App 的「图像资产」页查找。客户端图片和图标从「Steamworks 设置 → 安装」查找对应页。用实际资产、分类和位置回读。[商店图片](https://partner.steamgames.com/doc/store/assets/standard) · [库资产](https://partner.steamgames.com/doc/store/assets/libraryassets)
 - 标签向导、辅助功能向导与预定发行日期，从目标 App 的清单或当前后台标签进入。核对实际控件、项目证据及回读结果。[辅助功能](https://partner.steamgames.com/doc/accessibility_features)
-- 需要操作构建时，按当前 App 的 SteamPipe 入口核对 depot、内容目录和分支。上传、设置上线分支及商店发布分别用相应授权执行。[SteamPipe 构建上传](https://partner.steamgames.com/doc/sdk/upload)
+- 需要操作构建时，按 [SteamPipe 构建上传手册](steampipe-upload.md) 与当前 App 的 SteamPipe 入口核对 depot、内容目录和分支；上传后前往 `/apps/builds/<appid>` 核对 BuildID 与分支绑定，并刷新 `/apps/landing/<appid>` 的 `#BuildChecklist`。上传、设置上线分支及商店发布分别用相应授权执行。[SteamPipe 构建上传](https://partner.steamgames.com/doc/sdk/upload)
 
 ## 高风险操作二次确认
 

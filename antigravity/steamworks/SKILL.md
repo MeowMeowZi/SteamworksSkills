@@ -2,8 +2,9 @@
 name: steamworks
 description: >-
   为指定游戏项目和 App 准备、核对或更新 Steamworks（partner.steamgames.com）商店草稿与应用设置，
-  包括本地化文案、商店图片、应用名称、支持语言、内容调查和审核清单。当用户给出 App ID、
-  提及 Steamworks 后台（含正式版与 Demo）或项目已配置 steamworks.json 时使用。
+  包括本地化文案、商店图片、应用名称、支持语言、内容调查、审核清单，以及通过 SteamPipe（steamcmd）
+  执行构建环境体检、VDF 预演（Preview）与游戏版本上传。当用户给出 App ID、提及 Steamworks 后台
+  或上传游戏构建/SteamPipe（含正式版与 Demo）或项目已配置 steamworks.json 时使用。
 ---
 
 # Steamworks
@@ -41,3 +42,12 @@ node "<技能目录>/scripts/resolve-apps.mjs" --project "<项目根目录>" --a
 2. **查阅原生操作规范**：操作后台控件前按任务阅读 [原生 Steamworks 操作参考](references/native-steamworks.md)。进入目标页面后，先核对页面显示的 App ID、产品名称、当前机构及权限，再读取或修改控件。
 3. **先读现值、列差异再保存**：写入前读取后台当前值并列出差异；已一致的值直接记为已核对；补空白时保留并报告已有不同值；保存前再次核对当前 App 与提交范围。
 4. **保存后重新打开原编辑页回读**：保存后重新打开同一 App 的原编辑页逐项比对目标值与实际值（BBCode 与富文本以重新加载后的保存结果为准）。响应超时或状态不明时先回读，再决定是否补交尚缺项目。完成后按 [native-steamworks.md](references/native-steamworks.md) 中的标准表格格式汇报差异、回读结果与清单缺失项。
+
+## 构建上传（SteamPipe）
+
+涉及游戏版本构建预演或上传时，**必须先阅读** [SteamPipe 构建上传手册](references/steampipe-upload.md)，并按「先体检、再预演、二次确认后再上传、最后后台回读」流程使用 [steampipe-build.mjs](scripts/steampipe-build.mjs)：
+
+1. **环境体检（只读）**：运行 `doctor` 核对本机 `steamcmd` 定位（仓库不打包 SDK 二进制）、构建账号与 `contentRoot`。
+2. **安全预演（默认强制 Preview）**：运行 `preview`（强制 `Preview "1"` 且剥离 `SetLive`；加 `--no-exec` 可仅生成并审查 VDF）。若提示未登录或需要 Steam Guard，引导用户在本地终端执行一次交互登录缓存凭据，**严禁接收或写入任何密码/令牌**。
+3. **二次确认后真实上传**：向用户确认 App ID、机构、Depot、内容目录、构建说明与是否推送测试分支后，再执行 `upload --execute`。脚本严格拦截 `--set-live default`，仅允许推送到非 `default` 测试分支。
+4. **后台回读验收**：上传获取 `BuildID` 后，通过浏览器打开 `https://partner.steamgames.com/apps/builds/<appid>` 与 `#BuildChecklist` 核对构建、Depot 与分支状态并按标准表格汇报。

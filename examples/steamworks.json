@@ -3,12 +3,39 @@
   "apps": {
     "game": {
       "appid": 1234560,
-      "label": "正式版"
+      "label": "正式版",
+      "build": {
+        "contentRoot": "Builds/Steam",
+        "buildOutput": "Steamworks/apps/game/build/output",
+        "branch": "staging",
+        "exclusions": ["*.pdb", "*.ilk"],
+        "depots": {
+          "1234561": {
+            "label": "Windows x64",
+            "localPath": "Win64/*",
+            "depotPath": ".",
+            "recursive": true
+          }
+        }
+      }
     },
     "demo": {
       "appid": 1234570,
       "label": "试玩版",
-      "parent": "game"
+      "parent": "game",
+      "build": {
+        "contentRoot": "Builds/Demo",
+        "buildOutput": "Steamworks/apps/demo/build/output",
+        "exclusions": ["*.pdb"],
+        "depots": {
+          "1234571": {
+            "label": "Demo Windows x64",
+            "localPath": "*",
+            "depotPath": ".",
+            "recursive": true
+          }
+        }
+      }
     }
   },
   "contentDir": "Steamworks"

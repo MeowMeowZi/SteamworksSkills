@@ -48,6 +48,162 @@
             "minLength": 1,
             "pattern": "\\S",
             "description": "可选的关联主包别名，必须指向同一配置中另一个已定义的 App（不可自引用或形成循环）。"
+          },
+          "build": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "可选的 SteamPipe 构建上传配置（支持自动生成 VDF 或引用已有手写 VDF）。严禁写入密码或令牌。",
+            "properties": {
+              "vdf": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "可选的手写 app_build_*.vdf 文件路径（相对项目根目录或绝对路径）。"
+              },
+              "contentRoot": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "游戏构建产物根目录（相对项目根目录或绝对路径）。"
+              },
+              "buildOutput": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "SteamPipe 构建日志与分块缓存输出目录（建议加入 .gitignore）。"
+              },
+              "desc": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "Steamworks 后台构建列表显示的内部构建说明。"
+              },
+              "account": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "可选的 SteamPipe 构建账号名（仅账号名，严禁存放密码或令牌）。"
+              },
+              "branch": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S+$",
+                "not": {
+                  "type": "string",
+                  "pattern": "^[Dd][Ee][Ff][Aa][Uu][Ll][Tt]$"
+                },
+                "description": "可选的测试/Beta 分支名，严禁为 default；实际 SetLive 仍需上传时显式指定。"
+              },
+              "exclusions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                },
+                "description": "App 级别默认 FileExclusion 排除规则（应用到所有自动生成的 Depot）。"
+              },
+              "depots": {
+                "type": "object",
+                "minProperties": 1,
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[1-9]\\d*$"
+                },
+                "description": "按正整数 Depot ID 映射构建内容与排除规则。",
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "contentRoot": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "localPath": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "depotPath": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "recursive": {
+                      "type": "boolean"
+                    },
+                    "fileMappings": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "required": ["localPath", "depotPath"],
+                        "additionalProperties": false,
+                        "properties": {
+                          "localPath": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          },
+                          "depotPath": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          },
+                          "recursive": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "exclusions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "\\S"
+                      }
+                    },
+                    "installScript": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "fileProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["localPath", "attributes"],
+                        "additionalProperties": false,
+                        "properties": {
+                          "localPath": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          },
+                          "attributes": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          }
+                        }
+                      }
+                    },
+                    "vdf": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
