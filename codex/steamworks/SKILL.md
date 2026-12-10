@@ -13,6 +13,7 @@ description: 为指定项目和 App 准备、核对或更新 Steamworks 商店�
 
 ```json
 {
+  "partner": { "id": 123456, "name": "Example Studio Ltd." },
   "apps": {
     "game": { "appid": 1234560, "label": "正式版" },
     "demo": { "appid": 1234570, "label": "试玩版", "parent": "game" }

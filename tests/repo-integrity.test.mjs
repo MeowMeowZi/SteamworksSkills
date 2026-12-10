@@ -69,6 +69,8 @@ test('JSON Schema 合法且示例配置可被 resolve-apps.mjs 正常解析', ()
   const schema = JSON.parse(readFileSync(schemaPath, 'utf8'));
   assert.equal(schema.type, 'object');
   assert.ok(schema.properties?.apps);
+  assert.ok(schema.properties?.partner);
+  assert.ok(schema.properties?.apps?.additionalProperties?.properties?.partner);
   assert.ok(schema.properties?.apps?.additionalProperties?.properties?.build);
 
   const res = spawnSync(
@@ -82,6 +84,7 @@ test('JSON Schema 合法且示例配置可被 resolve-apps.mjs 正常解析', ()
   );
   assert.equal(res.status, 0, res.stderr);
   const parsed = JSON.parse(res.stdout);
+  assert.deepEqual(parsed.partner, { id: 123456, name: 'Example Studio Ltd.' });
   assert.equal(parsed.targets.length, 2);
   assert.equal(parsed.targets[1].parent, 'game');
   assert.ok(parsed.targets[0].build?.depots?.['1234561']);

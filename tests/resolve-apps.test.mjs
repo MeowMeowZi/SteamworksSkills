@@ -329,3 +329,43 @@ test('拦截 build 中非法 branch=default、敏感凭据字段、无效 Depot 
     assert.match(emptyExc.stderr, /需要非空文本/);
   });
 });
+
+test('支持顶层与 App 级 partner 解析、合并覆盖，并拦截非法 partner 字段', () => {
+  withTempProject((project) => {
+    writeJson(join(project, 'steamworks.json'), {
+      partner: { id: 391403, name: '  Chengdu Yuchu TechnologyCo., Ltd.  ' },
+      apps: {
+        game: { appid: 5596340, label: '正式版' },
+        demo: {
+          appid: 5601150,
+          label: '试玩版',
+          parent: 'game',
+          partner: { id: 999001, name: 'Demo Sub Partner' },
+        },
+      },
+    });
+
+    const res = runResolver(['--project', project, '--app', 'game', '--app', 'demo']);
+    assert.equal(res.status, 0, res.stderr);
+    const output = JSON.parse(res.stdout);
+    assert.deepEqual(output.partner, { id: 391403, name: 'Chengdu Yuchu TechnologyCo., Ltd.' });
+    assert.deepEqual(output.targets[0].partner, { id: 391403, name: 'Chengdu Yuchu TechnologyCo., Ltd.' });
+    assert.deepEqual(output.targets[1].partner, { id: 999001, name: 'Demo Sub Partner' });
+
+    // 空 partner、非法 id、敏感键与未知键均被拦截
+    for (const badPartner of [
+      {},
+      { id: 0 },
+      { name: '   ' },
+      { id: 123, token: 'leak' },
+      { id: 123, extra: 'unknown' },
+    ]) {
+      writeJson(join(project, 'steamworks.json'), {
+        partner: badPartner,
+        apps: { game: { appid: 1000 } },
+      });
+      const badRes = runResolver(['--project', project]);
+      assert.equal(badRes.status, 1, `expected failure for partner=${JSON.stringify(badPartner)}`);
+    }
+  });
+});

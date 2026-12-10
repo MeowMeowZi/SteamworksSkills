@@ -3,11 +3,11 @@
 ## 定位 App 与操作范围
 
 1. 在已登录的 Steamworks 会话打开「应用管理首页」，可用 `/apps/landing/<appid>`。
-   核对页面显示的 App ID、产品名称、当前机构及权限。正式版、Demo、DLC 各自定位并回读。
+   核对页面显示的 App ID、产品名称、当前机构及权限（若 `steamworks.json` 已声明 `partner`，优先对照其 `id` 与 `name` 核对右上角当前视图机构）。正式版、Demo、DLC 各自定位并回读。
 2. 从该首页进入对应入口。
-   「编辑商店页面」进入商店页管理，也可从 `/admin/game/editbyappid/<appid>` 进入。「编辑 Steamworks 设置」进入 `/apps/view/<appid>`，再选「应用程序 → 常规」。已有内容调查从首页的对应链接进入。
+   「编辑商店页面」进入商店页管理，也可从 `/admin/game/editbyappid/<appid>` 进入。「编辑 Steamworks 设置」进入 `/apps/view/<appid>`，再选「应用程序 → 常规」；安装文件夹与启动选项位于 `/apps/config/<appid>`（或「编辑 Steamworks 设置 → 安装 → 常规安装」）。已有内容调查从首页的对应链接进入。
 3. 商店编辑入口可能跳转到 `/admin/game/edit/<itemid>`。
-   以当前 App 页面确认内部条目 ID 及表单目标。登录跳转、权限提示或页面缺少目标控件时，先检查实际会话和机构。临时切换机构后恢复原机构。
+   以当前 App 页面确认内部条目 ID 及表单目标。登录跳转、权限提示或页面缺少目标控件时，先检查实际会话和机构。若因多组织账号临时切换了视图机构，操作完成后按任务要求恢复原机构或明确汇报最终停留的机构。
 4. 在已登录的浏览器中使用 Steamworks 控件。
    需要登录或验证时，请用户在 Valve 官方页面完成。由浏览器会话持有凭据，日志只记录必要的 App、字段、语言和结果。
 
@@ -65,6 +65,18 @@
 4. 内容调查草稿、调查发布和商店页发布各有自己的入口。
    若基础游戏只改了调查草稿，跟随它的 Demo 仍以已发布回答为准。[Steamworks 内容调查](https://partner.steamgames.com/doc/gettingstarted/contentsurvey)
 
+## 安装目录与启动选项（`/apps/config/<appid>`）
+
+1. 从目标 App 的管理首页打开「编辑 Steamworks 设置 → 安装 → 常规安装」（或直接进入 `/apps/config/<appid>`），再次核对 App ID、产品名称与当前所属机构。
+2. **安装文件夹（Install Folder）**：默认仅作只读核对并保持后台现值，**不要**未经明确要求随意修改既有安装目录。
+3. **启动选项（Launch Options）**：写入前先读取已有启动选项列表、索引与高级复选框状态（无新增需求时保持高级复选框现状不变）。逐项核对核心字段：
+   - 可执行文件（Executable，如 `ProjectC.exe`；需与已上传 Depot 内容目录中的相对路径一致）
+   - 参数（Arguments）、工作目录（Working Directory）、说明（Description）
+   - 启动类型（Launch Type，默认通常为「未指定」）
+   - 操作系统（Operating System）与 CPU 架构（CPU Architecture，如 `Windows` / `仅限 64 位`）
+4. 保存后重新导航加载同一 App 的 `/apps/config/<appid>` 页面逐字段回读确认，同时记录页顶提示的「存在未发布的 Steamworks 更改」状态。
+5. 此处保存**仅生效于草稿**；需要正式生效时，必须获用户明确授权后前往「发布」选项卡执行「发布 Steamworks 设置」，并刷新 `/apps/landing/<appid>` 核对 `#BuildChecklist` 中的 `定义启动选项` 等条目。
+
 ## 清单与交付
 
 1. 从该 App 管理首页的「您的商店状态」查看「商店」和「社区」。
@@ -77,7 +89,7 @@
 
 ## 其他入口
 
-- 宣传图、截图类别、库资产和徽标位置按目标 App 的「图像资产」页查找。客户端图片和图标从「Steamworks 设置 → 安装」查找对应页。用实际资产、分类和位置回读。[商店图片](https://partner.steamgames.com/doc/store/assets/standard) · [库资产](https://partner.steamgames.com/doc/store/assets/libraryassets)
+- 宣传图、截图类别、库资产和徽标位置按目标 App 的「图像资产」页查找。客户端图片和图标从「Steamworks 设置 → 安装」查找对应页；安装文件夹与启动选项从 `/apps/config/<appid>`（「安装 → 常规安装」）配置与回读。用实际资产、分类和位置回读。[商店图片](https://partner.steamgames.com/doc/store/assets/standard) · [库资产](https://partner.steamgames.com/doc/store/assets/libraryassets)
 - 标签向导、辅助功能向导与预定发行日期，从目标 App 的清单或当前后台标签进入。核对实际控件、项目证据及回读结果。[辅助功能](https://partner.steamgames.com/doc/accessibility_features)
 - 需要操作构建时，按 [SteamPipe 构建上传手册](steampipe-upload.md) 与当前 App 的 SteamPipe 入口核对 depot、内容目录和分支；上传后前往 `/apps/builds/<appid>` 核对 BuildID 与分支绑定，并刷新 `/apps/landing/<appid>` 的 `#BuildChecklist`。上传、设置上线分支及商店发布分别用相应授权执行。[SteamPipe 构建上传](https://partner.steamgames.com/doc/sdk/upload)
 

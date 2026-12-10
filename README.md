@@ -101,6 +101,10 @@
 ```json
 {
   "$schema": "./schemas/steamworks.schema.json",
+  "partner": {
+    "id": 123456,
+    "name": "Example Studio Ltd."
+  },
   "apps": {
     "game": {
       "appid": 1234560,
@@ -120,7 +124,9 @@
 }
 ```
 
-`contentDir` 可以省略。使用本地素材时，相对路径从游戏项目根目录计算。该目录下的 `STEAM_RULES.md` 用于记录项目规则，`apps/<别名>/store` 用于商店文案，`apps/<别名>/assets` 用于图片和视频，`apps/<别名>/build` 可放置手写 VDF 或构建输出（建议将 `output/` 加入 `.gitignore`）。已有 `.agents/steamworks.json`、`.codex/steamworks.json` 或 `.claude/steamworks.json` 也可使用。项目中有多份配置时，指定本次使用的文件。
+`partner`（`id` / `name`）可选，用于在多组织 Steamworks 账号下核对机构视图（支持顶层默认与 App 级覆盖）。`contentDir` 可以省略。使用本地素材时，相对路径从游戏项目根目录计算。该目录下的 `STEAM_RULES.md` 用于记录项目规则，`apps/<别名>/store` 用于商店文案，`apps/<别名>/assets` 用于图片和视频，`apps/<别名>/build` 可放置手写 VDF 或构建输出（建议将 `output/` 加入 `.gitignore`；分块缓存建议保留以加速后续增量上传）。已有 `.agents/steamworks.json`、`.codex/steamworks.json` 或 `.claude/steamworks.json` 也可使用。项目中有多份配置时，指定本次使用的文件。
+
+若项目每次构建输出到带哈希/时间戳的新目录，可在配置中省略 `contentRoot` 与 `account`，在执行 `preview` / `upload` 时通过 `--content-root` 显式传入并沿用各机 `~/.steamworks-skills/local.json`；`doctor` 与 `preview` 均支持对产物目录执行文件体积统计与未排除调试残留（`*.pdb`、`*_DoNotShip` 等）预检；配置中的 `build.branch` 仅在显式传 `--set-live` 或 `--use-configured-branch` 时生效。
 
 仅核对或修改一个明确的 App ID 时，可直接在请求中给出数字。用于核对项目绑定的可选脚本需要 Node.js（>=18.3），并支持 `--config` 选择配置、重复使用 `--app` 选择 App。
 

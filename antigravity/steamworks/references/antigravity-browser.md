@@ -4,7 +4,7 @@
 
 ## 1. 内置 `browser` subagent 委托与会话复用
 
-1. **明确目标与完成条件**：调用 `invoke_subagent`（`TypeName: "browser"`）时，给出清晰的目标 URL（如 `https://partner.steamgames.com/apps/landing/<appid>`）、必须核对的 App ID / 机构名称、只读或保存草稿边界以及需要回传的字段值。
+1. **明确目标与完成条件**：调用 `invoke_subagent`（`TypeName: "browser"`）时，给出清晰的目标 URL（如 `https://partner.steamgames.com/apps/landing/<appid>`）、必须核对的 App ID / 机构名称与 PartnerID（优先取自 `resolve-apps.mjs` 输出的 `partner` 字段）、只读或保存草稿边界以及需要回传的字段值。
 2. **登录与 Steam Guard 处理（关键）**：
    - 若页面跳转到登录页、Steam Guard 令牌验证或人机验证，要求 `browser` subagent **立即暂停并回报需要登录**，禁止让 subagent 尝试绕过任何验证。
    - 请用户在内置浏览器面板亲自完成 Valve 官方登录与验证。
@@ -33,6 +33,6 @@ Antigravity 内置 `browser` subagent 运行在文件沙箱中，**无法直接�
    - 仅当用户本机已安装并启用对应 MCP，且明确希望复用日常 Chrome 中的 Steamworks 会话时使用。
    - 遵守外部工具自身权限与授权边界；禁止私自通过命令行扫描端口或探测未配置服务来绕过浏览器交互。
 3. **常见异常恢复**：
-   - **登录态失效或机构不匹配**：立即停止写入操作，核对页面右上角当前所属机构（Partner），提醒用户完成登录或确认切换机构后再恢复，临时切换机构后注意切回原机构。
+   - **登录态失效或机构不匹配**：立即停止写入操作，优先对照 `resolve-apps.mjs` 解析出的 `partner`（`id` / `name`）核对页面右上角当前所属机构，提醒用户完成登录或确认切换至正确机构后再恢复；若临时切换了机构，操作收尾时按任务要求切回原机构并汇报最终机构状态。
    - **保存超时或编辑器未退场**：不要盲目重复点击保存或提交整张表单；先刷新或重开原编辑页回读实际已持久化的字段，再仅针对确实缺失的字段按原授权补交。
    - **上传控件无响应或预览仍显示旧图**：检查文件是否仍在 `browser_sandbox/uploads/`、文件名是否为单段、图片格式与像素尺寸是否符合 Steamworks 要求，并在等待图片后台处理完成后重新打开正文图片库及预览页回读确认。

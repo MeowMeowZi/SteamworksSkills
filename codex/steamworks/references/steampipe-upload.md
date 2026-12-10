@@ -92,7 +92,17 @@
 }
 ```
 
-> **仓库忽略提示**：请在游戏项目 `.gitignore` 中忽略 `buildOutput` 目录（例如 `Steamworks/apps/*/build/output/` 与 `.steamworks-build/`），避免把生成的临时 VDF、构建日志和 SteamPipe 分块缓存提交进 Git。
+> **仓库忽略提示**：请在游戏项目 `.gitignore` 中忽略 `buildOutput` 目录（例如 `Steamworks/apps/*/build/output/`、`.scratch/steamworks/` 与 `.steamworks-build/`），避免把生成的临时 VDF、构建日志和 SteamPipe 分块缓存提交进 Git。
+>
+> **分块缓存保留建议**：`buildOutput` 目录中生成的 SteamPipe 分块缓存用于加速后续增量上传，日常出包**建议保留**（只放在 `.gitignore` 目录中即可），无需每次上传完清空；只有一次性临时手写验证目录才需在验收后清理。
+
+### 模式 C：多人协作 + 动态构建目录（推荐用于带哈希/时间戳的构建脚本）
+
+当引擎打包脚本每次输出到新目录（如 `Builds/Editions/Demo/<hash>`）或团队成员各自维护本机 Steamworks 账号时，**建议在入库的 `steamworks.json` 中固化 `depots`、`buildOutput`（指向 `.gitignore` 路径）与 `exclusions`，故意省略 `account` 与 `contentRoot`**：
+
+- `account` 自动读取各成员本机的 `~/.steamworks-skills/local.json`（或 `--user`）；
+- `contentRoot` 在每次执行 `preview` / `upload` 时通过 `--content-root "<本次产物目录>"` 显式传入，防止误传旧包；
+- `doctor` 检测到此模式时会提示「未固定 contentRoot，运行时需传 `--content-root`」。
 
 ---
 
@@ -104,16 +114,20 @@ AI 在操作或协助用户上传构建时，必须严格按顺序执行：
    ```powershell
    node "<技能目录>/scripts/resolve-apps.mjs" --project "<项目根目录>" --app game
    ```
+   若配置中已声明 `partner`（`id` / `name`），记录预期所属机构供后续网页回读核对。
 2. **纯只读环境体检**（`steampipe-build.mjs doctor`）：
    ```powershell
    node "<技能目录>/scripts/steampipe-build.mjs" doctor --project "<项目根目录>" --app game
+   # 若采用动态构建目录，可传入本次产物目录顺带执行文件统计与调试残留预检：
+   node "<技能目录>/scripts/steampipe-build.mjs" doctor --project "<项目根目录>" --app game --content-root "<产物目录>"
    ```
-   核对 `steamcmd` 路径、账号名、Depot ID 与 `contentRoot` 是否存在且非空。
+   核对 `steamcmd` 路径、账号名、Depot ID、`contentRoot` 是否存在且非空，以及是否存在未被 `exclusions` 覆盖的 `*.pdb`、`*.ilk` 或 `*_DoNotShip` / `*_BackUpThisFolder_ButDontShipItWithYourGame` 残留。
 3. **安全预演校验**（`steampipe-build.mjs preview`）：
    ```powershell
    # 先生成并检查 VDF，不调用 steamcmd 可加 --no-exec；默认超时 120 秒，可用 --timeout 覆盖（0 表示不限时）
-   node "<技能目录>/scripts/steampipe-build.mjs" preview --project "<项目根目录>" --app game --desc "v0.9.1 RC1"
+   node "<技能目录>/scripts/steampipe-build.mjs" preview --project "<项目根目录>" --app game --desc "v0.9.1 RC1 (abc1234)"
    ```
+   - 建议先核对当前 Git 工作区状态；若构建包含未提交修改，必须在最终交付报告中显式披露。推荐 `--desc` 附带日期与短 Commit SHA（例如 `Demo build 2026-12-10 (60da10bd)`）以便后续在后台溯源。
    - `preview` 强制生成 `"Preview" "1"` 并剥离任何 `"SetLive"` 字段（手写 VDF 也会派生安全副本并将路径绝对化，绝不改动原手写 VDF）。
    - 若提示未登录或 Steam Guard 过期，暂停并请用户在本地终端完成交互登录缓存后再重跑 `preview`。
 4. **向用户确认高风险参数（二次确认门禁）**：
@@ -121,16 +135,30 @@ AI 在操作或协助用户上传构建时，必须严格按顺序执行：
 5. **执行真实上传**（`steampipe-build.mjs upload --execute`）：
    ```powershell
    # 仅上传构建（推荐；默认超时 1800 秒，大包可加 --timeout 3600 或 --timeout 0）
-   node "<技能目录>/scripts/steampipe-build.mjs" upload --project "<项目根目录>" --app game --desc "v0.9.1 RC1" --execute
+   node "<技能目录>/scripts/steampipe-build.mjs" upload --project "<项目根目录>" --app game --desc "v0.9.1 RC1 (abc1234)" --execute
 
    # 或上传后直接推送到非 default 测试分支（例如 staging / beta）
-   node "<技能目录>/scripts/steampipe-build.mjs" upload --project "<项目根目录>" --app game --desc "v0.9.1 RC1" --set-live staging --execute
+   node "<技能目录>/scripts/steampipe-build.mjs" upload --project "<项目根目录>" --app game --desc "v0.9.1 RC1 (abc1234)" --set-live staging --execute
+
+   # 若已在配置中设定 build.branch（如 staging），也可用 --use-configured-branch 显式复用：
+   node "<技能目录>/scripts/steampipe-build.mjs" upload --project "<项目根目录>" --app game --desc "v0.9.1 RC1 (abc1234)" --use-configured-branch --execute
    ```
 
 > **硬性安全红线**：
 > - 未传 `--execute` 时 `upload` 拒绝执行。
 > - `--set-live default`（忽略大小写）一律在脚本层拦截；面向玩家的 `default` 分支上线必须在 Steamworks 网页后台手动切换或走独立高危确认流程。
+> - `--use-configured-branch` 与 `--set-live` 不可同时使用，且配置中的 `build.branch` 同样严禁设为 `default`。
 > - 若手写 VDF 本身已写死非 `default` 的 `"SetLive"`，需额外显式传入 `--allow-vdf-setlive`。
+
+### CLI 与网页后台操作边界
+
+| 能力 | 纯 CLI 是否支持 | 说明 |
+| --- | --- | --- |
+| 引擎打包 / 产物构建 | 支持 | 调用项目打包脚本并确认输出目录 |
+| SteamPipe 体检 / 预演 / 上传 | 支持 | `steampipe-build.mjs doctor / preview / upload --execute` |
+| 推送到非 `default` 测试分支 | 支持 | 使用 `--set-live <分支名>` 或 `--use-configured-branch`（注意 Steamworks 后台需先为 `default` 分支绑定过一次生成版本） |
+| 安装目录 / 启动选项 | 仅网页后台 | `/apps/config/<appid>`，属一次性配置，发布后日常出包通常无需再改 |
+| 上线 `default` / 发布设置 / 审核 / 商店页 | 仅网页后台 | 受 Valve 接口与技能安全边界限制，必须在网页端确认操作 |
 
 ---
 
@@ -146,9 +174,11 @@ AI 在操作或协助用户上传构建时，必须严格按顺序执行：
 
 ### 构建交付汇报格式
 
-| App | AppID | BuildID | Depots | 目标分支 | 后台 `/apps/builds` 回读 | `#BuildChecklist` 状态 | 结论 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `<alias>` | `<appid>` | `<buildid>` | `<depot ids>` | `<未上线 / beta分支>` | `<已核对一致 / 待查看>` | `<已完成 / 缺项说明>` | `上传并回读完成 / 预演通过待确认` |
+| App | AppID | BuildID | Depots | 磁盘 / 下载大小 | Manifest GID | 构建说明（`Desc`） | Git Commit | 目标分支 | 后台 `/apps/builds` 回读 | `#BuildChecklist` 状态 | 结论 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `<alias>` | `<appid>` | `<buildid>` | `<depot ids>` | `<disk / download>` | `<gid>` | `<desc>` | `<sha / 含未提交修改>` | `<未上线 / beta分支>` | `<已核对一致 / 待查看>` | `<已完成 / 缺项说明>` | `上传并回读完成 / 预演通过待确认` |
+
+> **体积显示注记**：本机工具统计的文件体积通常为二进制换算的 **MiB**（1024 进制），而 Steamworks 后台 `/apps/builds` 显示的磁盘大小多为十进制 **MB**（1000 进制），两者存在约 4.86% 的换算差异（例如 `163.04 MiB ≈ 171.0 MB`），属正常现象。
 
 ---
 

@@ -1,5 +1,9 @@
 {
   "$schema": "../schemas/steamworks.schema.json",
+  "partner": {
+    "id": 123456,
+    "name": "Example Studio Ltd."
+  },
   "apps": {
     "game": {
       "appid": 1234560,

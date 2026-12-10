@@ -122,6 +122,27 @@ function parseDepotConfig(depotIdKey, rawDepot, pathPrefix) {
   return parsed;
 }
 
+export function parsePartnerConfig(rawPartner, pathPrefix) {
+  if (!isMap(rawPartner) || Object.keys(rawPartner).length === 0) {
+    throw new Error(`${pathPrefix} 必须是非空对象（至少包含 id 或 name）。`);
+  }
+  assertAllowedKeys(rawPartner, new Set(['id', 'name']), pathPrefix);
+  const parsed = {};
+  if (rawPartner.id !== undefined) {
+    if (!isAppId(rawPartner.id)) {
+      throw new Error(`${pathPrefix}.id 必须是 1 ~ 4294967295 的正整数。`);
+    }
+    parsed.id = rawPartner.id;
+  }
+  if (rawPartner.name !== undefined) {
+    if (!isNonEmptyString(rawPartner.name)) {
+      throw new Error(`${pathPrefix}.name 需要非空文本。`);
+    }
+    parsed.name = rawPartner.name.trim();
+  }
+  return parsed;
+}
+
 export function parseBuildConfig(rawBuild, appKey) {
   const pathPrefix = `apps.${appKey}.build`;
   if (!isMap(rawBuild)) {
@@ -202,6 +223,7 @@ export function parseProject(configFile) {
   if (config.$schema !== undefined && (typeof config.$schema !== 'string' || !config.$schema.trim())) {
     throw new Error('$schema 需要非空文本。');
   }
+  const projectPartner = config.partner !== undefined ? parsePartnerConfig(config.partner, 'partner') : undefined;
   const seen = new Set();
   const apps = new Map();
   for (const [key, app] of Object.entries(config.apps)) {
@@ -217,6 +239,9 @@ export function parseProject(configFile) {
       }
     }
     const entry = { key, appid: app.appid, label: app.label, parent: app.parent, configured: true };
+    if (app.partner !== undefined) {
+      entry.partner = parsePartnerConfig(app.partner, `apps.${key}.partner`);
+    }
     if (app.build !== undefined) {
       entry.build = parseBuildConfig(app.build, key);
     }
@@ -241,7 +266,7 @@ export function parseProject(configFile) {
   if (config.contentDir !== undefined && (typeof config.contentDir !== 'string' || !config.contentDir.trim())) {
     throw new Error('contentDir 需要非空的资料目录路径。');
   }
-  return { apps, contentDir: config.contentDir };
+  return { apps, contentDir: config.contentDir, partner: projectPartner };
 }
 
 export function selectApp(apps, token) {
@@ -258,22 +283,26 @@ export function resolveApps({ project: rawProject, config: rawConfig, apps: appT
   if (!existsSync(project) || !statSync(project).isDirectory()) throw new Error('项目根目录不存在 ' + project + '。');
   const configFile = findConfig(project, rawConfig);
   if (!configFile && !appTokens?.length) throw new Error('项目没有 Steamworks 配置。请用 --app 指定数字 App ID。');
-  const { apps, contentDir } = configFile ? parseProject(configFile) : { apps: new Map() };
+  const { apps, contentDir, partner: projectPartner } = configFile ? parseProject(configFile) : { apps: new Map() };
   const content = contentDir === undefined ? undefined : resolve(project, contentDir);
   const selected = appTokens?.length ? appTokens.map((value) => selectApp(apps, value)) : [...apps.values()];
   const unique = [...new Map(selected.map((app) => [app.appid, app])).values()];
   const targets = unique.map((app) => {
+    const mergedPartner = (app.configured && (projectPartner || app.partner))
+      ? { ...(projectPartner ?? {}), ...(app.partner ?? {}) }
+      : undefined;
+    const base = mergedPartner ? { ...app, partner: mergedPartner } : app;
     if (!(content && app.configured)) {
-      return app;
+      return base;
     }
     return {
-      ...app,
+      ...base,
       storeDir: join(content, 'apps', app.key, 'store'),
       assetsDir: join(content, 'apps', app.key, 'assets'),
       buildDir: join(content, 'apps', app.key, 'build'),
     };
   });
-  return {
+  const result = {
     project,
     config: configFile,
     mode: appTokens?.length ? 'selection' : 'inventory',
@@ -281,6 +310,10 @@ export function resolveApps({ project: rawProject, config: rawConfig, apps: appT
     rulesFile: content === undefined ? undefined : join(content, 'STEAM_RULES.md'),
     targets,
   };
+  if (projectPartner) {
+    result.partner = projectPartner;
+  }
+  return result;
 }
 
 function isMainModule() {

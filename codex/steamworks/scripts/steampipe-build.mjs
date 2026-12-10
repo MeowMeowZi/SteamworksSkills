@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +41,7 @@ export const usage = `用法：node steampipe-build.mjs <doctor|preview|upload> 
   --no-exec               仅用于 preview：只生成/校验 VDF，不执行 steamcmd
   --execute               仅用于 upload：确认执行真实上传
   --set-live <branch>     仅用于 upload：上传后推送到非 default 测试分支
+  --use-configured-branch 仅用于 upload：显式使用配置中 apps.<alias>.build.branch 分支
   --allow-vdf-setlive     仅用于 upload：允许手写 VDF 中预设的非 default SetLive 分支
   --timeout <seconds>     steamcmd 超时时间（秒，默认 preview=120 / upload=1800，0 表示不限时）
   --json                  以 JSON 格式输出结构化结果
@@ -807,6 +808,10 @@ export function parseSteamCmdOutput(rawOutput) {
   const text = String(rawOutput || '');
   const buildIdMatch = text.match(/BuildID\s+(\d+)/i);
   const buildId = buildIdMatch ? Number(buildIdMatch[1]) : null;
+  const manifestIds = {};
+  for (const match of text.matchAll(/Depot\s+(\d+)\s*,\s*manifest\s+(\d+)/gi)) {
+    manifestIds[match[1]] = match[2];
+  }
   const authErrorPatterns = [
     /Cached credentials not found/i,
     /FAILED\s*\(?login/i,
@@ -822,8 +827,158 @@ export function parseSteamCmdOutput(rawOutput) {
   return {
     success,
     buildId,
+    manifestIds: Object.keys(manifestIds).length > 0 ? manifestIds : undefined,
     authRequired,
   };
+}
+
+const MAX_INSPECT_ENTRIES = 50000;
+const MAX_ARTIFACT_SAMPLES = 20;
+const DEBUG_DIR_PATTERN = /(?:_BurstDebugInformation_DoNotShip|_BackUpThisFolder_ButDontShipItWithYourGame)$/i;
+const DEBUG_FILE_PATTERN = /\.(?:pdb|ilk)$/i;
+
+function normalizeRelPath(relPath) {
+  return String(relPath || '').replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+function globToRegex(rawPattern) {
+  const norm = normalizeRelPath(rawPattern).trim();
+  if (!norm) return null;
+  const escaped = norm.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  if (!norm.includes('/')) {
+    return new RegExp(`(?:^|/)${escaped}$`, 'i');
+  }
+  return new RegExp(`^${escaped}$`, 'i');
+}
+
+function isExcludedRelPath(relPath, compiledPatterns) {
+  const norm = normalizeRelPath(relPath);
+  return compiledPatterns.some((re) => re.test(norm));
+}
+
+function collectTargetExclusions(target) {
+  const result = [...(target?.build?.exclusions ?? [])];
+  if (target?.build?.depots) {
+    for (const depotCfg of Object.values(target.build.depots)) {
+      if (Array.isArray(depotCfg?.exclusions)) {
+        result.push(...depotCfg.exclusions);
+      }
+    }
+  }
+  return [...new Set(result)];
+}
+
+function collectVdfExclusions(vdfPaths = []) {
+  const result = [];
+  for (const vdfPath of vdfPaths) {
+    if (!isFileSafe(vdfPath)) continue;
+    try {
+      const ast = parseVdfAst(readFileSync(vdfPath, 'utf8'));
+      const rootBlock = findEntryCaseInsensitive(ast, 'depotbuild') ?? ast[0];
+      if (rootBlock?.kind === 'block') {
+        for (const item of rootBlock.children) {
+          if (item.kind === 'scalar' && item.key.toLowerCase() === 'fileexclusion' && isNonEmptyString(item.value)) {
+            result.push(item.value.trim());
+          }
+        }
+      }
+    } catch {
+      // 忽略解析异常，保持主流程不被预检阻断
+    }
+  }
+  return [...new Set(result)];
+}
+
+export function inspectContentRoot(dirPath, exclusions = []) {
+  if (!isDirSafe(dirPath)) return null;
+  const compiledExclusions = exclusions.map(globToRegex).filter(Boolean);
+  let fileCount = 0;
+  let totalBytes = 0;
+  let scannedNodes = 0;
+  let truncated = false;
+  let detectedDebugArtifactCount = 0;
+  let uncoveredDebugArtifactCount = 0;
+  const detectedDebugArtifacts = [];
+  const uncoveredDebugArtifacts = [];
+
+  function recordArtifact(relCheckPath, displayPath) {
+    detectedDebugArtifactCount += 1;
+    if (detectedDebugArtifacts.length < MAX_ARTIFACT_SAMPLES) {
+      detectedDebugArtifacts.push(displayPath);
+    }
+    if (!isExcludedRelPath(relCheckPath, compiledExclusions)) {
+      uncoveredDebugArtifactCount += 1;
+      if (uncoveredDebugArtifacts.length < MAX_ARTIFACT_SAMPLES) {
+        uncoveredDebugArtifacts.push(displayPath);
+      }
+    }
+  }
+
+  function walk(absDir, relPrefix, insideDebugDir) {
+    if (truncated) return;
+    let entries;
+    try {
+      entries = readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (scannedNodes >= MAX_INSPECT_ENTRIES) {
+        truncated = true;
+        return;
+      }
+      scannedNodes += 1;
+      if (entry.isSymbolicLink()) continue;
+      const absChild = join(absDir, entry.name);
+      const relChild = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+
+      if (entry.isDirectory()) {
+        const isDebugDir = !insideDebugDir && DEBUG_DIR_PATTERN.test(entry.name);
+        if (isDebugDir) {
+          recordArtifact(`${relChild}/_`, `${relChild}/`);
+        }
+        walk(absChild, relChild, insideDebugDir || isDebugDir);
+        continue;
+      }
+
+      if (entry.isFile()) {
+        fileCount += 1;
+        try {
+          totalBytes += lstatSync(absChild).size;
+        } catch {
+          // 忽略单文件 stat 错误
+        }
+        if (!insideDebugDir && DEBUG_FILE_PATTERN.test(entry.name)) {
+          recordArtifact(relChild, relChild);
+        }
+      }
+    }
+  }
+
+  walk(dirPath, '', false);
+
+  return {
+    fileCount,
+    totalBytes,
+    mib: Number((totalBytes / (1024 * 1024)).toFixed(2)),
+    mb: Number((totalBytes / 1_000_000).toFixed(2)),
+    truncated,
+    detectedDebugArtifactCount,
+    detectedDebugArtifacts,
+    uncoveredDebugArtifactCount,
+    uncoveredDebugArtifacts,
+  };
+}
+
+function buildContentWarnings(inspection) {
+  if (!inspection || inspection.uncoveredDebugArtifactCount === 0) return [];
+  const sample = inspection.uncoveredDebugArtifacts.slice(0, 5).join(', ');
+  const suffix = inspection.uncoveredDebugArtifactCount > 5
+    ? ` 等共 ${inspection.uncoveredDebugArtifactCount} 项`
+    : '';
+  return [
+    `检测到未被 exclusions 覆盖的调试/备份残留：${sample}${suffix}。建议在 steamworks.json 的 exclusions 中排除。`,
+  ];
 }
 
 function listDirectoryNonEmpty(dirPath) {
@@ -914,6 +1069,7 @@ export function runSteamPipe({
   noExec = false,
   execute = false,
   setLive,
+  useConfiguredBranch = false,
   allowVdfSetLive = false,
   timeout,
   env = process.env,
@@ -931,6 +1087,12 @@ export function runSteamPipe({
   }
   if (command !== 'upload' && isNonEmptyString(setLive)) {
     throw new Error('安全拦截：--set-live 仅允许在 upload --execute 子命令下使用。');
+  }
+  if (command !== 'upload' && useConfiguredBranch) {
+    throw new Error('安全拦截：--use-configured-branch 仅允许在 upload --execute 子命令下使用。');
+  }
+  if (isNonEmptyString(setLive) && useConfiguredBranch) {
+    throw new Error('参数冲突：--use-configured-branch 与 --set-live 不能同时使用。');
   }
   if (command === 'upload' && !execute) {
     throw new Error('安全拦截：upload 必须显式传入 --execute。请先运行 preview 预演并经用户确认后再执行真实上传。');
@@ -971,6 +1133,26 @@ export function runSteamPipe({
       const contentDirState = effectiveContentRoot ? listDirectoryNonEmpty(effectiveContentRoot) : null;
       const vdfState = customVdfPath ? { path: customVdfPath, exists: isFileSafe(customVdfPath) } : null;
       const depotsConfigured = Boolean(target.build?.depots && Object.keys(target.build.depots).length > 0);
+      const buildMode = customVdfPath ? 'custom-vdf' : (depotsConfigured ? 'generated' : 'unconfigured');
+      const contentRootMode = effectiveContentRoot
+        ? (customVdfPath ? 'custom-vdf' : 'configured')
+        : (customVdfPath ? 'custom-vdf' : ((depotsConfigured || depot) ? 'runtime' : 'unconfigured'));
+
+      let exclusions = collectTargetExclusions(target);
+      if (customVdfPath && vdfState?.exists) {
+        try {
+          const customInfo = inspectCustomVdf(customVdfPath);
+          const externalDepotPaths = customInfo.depots.filter((d) => !d.inline && d.path).map((d) => d.path);
+          exclusions = [...new Set([...exclusions, ...collectVdfExclusions(externalDepotPaths)])];
+        } catch {
+          // 手写 VDF 解析异常时交由后续 preview 阶段报错，此处不影响 doctor 汇总
+        }
+      }
+
+      const contentInspection = (effectiveContentRoot && contentDirState?.exists && !contentDirState.empty)
+        ? inspectContentRoot(effectiveContentRoot, exclusions)
+        : null;
+
       const issues = [];
       if (!steamcmdInfo.found) issues.push('未定位到 steamcmd');
       if (!customVdfPath && !depotsConfigured && !depot) issues.push('未配置 build.depots 或手写 VDF');
@@ -980,17 +1162,31 @@ export function runSteamPipe({
       }
       if (!accountInfo.account) issues.push('未指定构建账号名（--user / STEAM_BUILD_USER / local.json / build.account）');
 
+      const warnings = [];
+      if (contentRootMode === 'runtime') {
+        warnings.push('未配置固定 contentRoot：执行 preview/upload 时必须显式传入 --content-root <目录>');
+      }
+      warnings.push(...buildContentWarnings(contentInspection));
+
+      const appPartner = target.partner ?? resolved.partner ?? null;
+      const configuredBranch = target.build?.branch ?? null;
+
       return {
         app: target.key ?? String(target.appid),
         appid: target.appid,
-        buildMode: customVdfPath ? 'custom-vdf' : (depotsConfigured ? 'generated' : 'unconfigured'),
+        ...(appPartner ? { partner: appPartner } : {}),
+        buildMode,
+        contentRootMode,
+        configuredBranch,
         account: accountInfo,
         contentRoot: effectiveContentRoot,
         contentDirState,
+        contentInspection,
         vdfState,
         depots: depotsConfigured ? Object.keys(target.build.depots) : [],
         ready: issues.length === 0,
         issues,
+        warnings,
       };
     });
 
@@ -1000,6 +1196,7 @@ export function runSteamPipe({
       ready: overallReady,
       project: resolved.project,
       config: resolved.config,
+      ...(resolved.partner ? { partner: resolved.partner } : {}),
       localConfig: { path: localCfgResult.path, exists: localCfgResult.exists },
       steamcmd: steamcmdInfo,
       apps: appChecks,
@@ -1039,6 +1236,18 @@ export function runSteamPipe({
           depotOverride: depot,
         });
 
+    const exclusionsForInspection = effectiveCustomVdf
+      ? collectVdfExclusions(prep.depotVdfs)
+      : collectTargetExclusions(target);
+    const contentInspection = prep.contentRoot
+      ? inspectContentRoot(prep.contentRoot, exclusionsForInspection)
+      : null;
+    const warnings = buildContentWarnings(contentInspection);
+    const previewExtras = {
+      ...(contentInspection ? { contentInspection } : {}),
+      ...(warnings.length ? { warnings } : {}),
+    };
+
     if (noExec) {
       return {
         command: 'preview',
@@ -1046,6 +1255,7 @@ export function runSteamPipe({
         appid: target.appid,
         app: target.key ?? String(target.appid),
         ...prep,
+        ...previewExtras,
       };
     }
 
@@ -1081,6 +1291,7 @@ export function runSteamPipe({
         exitCode: execRes.exitCode,
         output: execRes.combinedOutput,
         ...prep,
+        ...previewExtras,
       };
     }
 
@@ -1099,6 +1310,7 @@ export function runSteamPipe({
         exitCode: execRes.exitCode,
         output: execRes.combinedOutput,
         ...prep,
+        ...previewExtras,
       };
     }
 
@@ -1117,10 +1329,23 @@ export function runSteamPipe({
       exitCode: execRes.exitCode,
       output: execRes.combinedOutput,
       ...prep,
+      ...previewExtras,
     };
   }
 
   // command === 'upload'
+  let effectiveSetLive = setLive;
+  if (useConfiguredBranch) {
+    const configuredBranch = target.build?.branch;
+    if (!isNonEmptyString(configuredBranch)) {
+      throw new Error(`App ${target.key ?? target.appid} 未在配置中设置 build.branch，无法使用 --use-configured-branch。`);
+    }
+    if (configuredBranch.trim().toLowerCase() === 'default') {
+      throw new Error('安全拦截：配置中的 build.branch 禁止设为 default。');
+    }
+    effectiveSetLive = configuredBranch.trim();
+  }
+
   if (!steamcmdInfo.found) {
     throw new Error(buildMissingSteamCmdGuide());
   }
@@ -1144,7 +1369,7 @@ export function runSteamPipe({
         contentRootOverride: isNonEmptyString(contentRoot) ? resolve(resolved.project, contentRoot) : undefined,
         buildOutputOverride: isNonEmptyString(buildOutput) ? resolve(resolved.project, buildOutput) : undefined,
         descOverride: desc,
-        setLiveOverride: setLive,
+        setLiveOverride: effectiveSetLive,
         allowVdfSetLive,
       })
     : generateBuildVdfs({
@@ -1154,7 +1379,7 @@ export function runSteamPipe({
         contentRootOverride: contentRoot,
         buildOutputOverride: buildOutput,
         descOverride: desc,
-        setLiveBranch: setLive,
+        setLiveBranch: effectiveSetLive,
         depotOverride: depot,
       });
 
@@ -1175,6 +1400,7 @@ export function runSteamPipe({
     timeoutSec,
     authRequired: execRes.parsed.authRequired,
     buildId: execRes.parsed.buildId,
+    ...(execRes.parsed.manifestIds ? { manifestIds: execRes.parsed.manifestIds } : {}),
     appid: target.appid,
     app: target.key ?? String(target.appid),
     account: accountInfo.account,
@@ -1189,21 +1415,49 @@ export function runSteamPipe({
   };
 }
 
+function formatPartnerLabel(partner) {
+  if (!partner) return null;
+  const parts = [];
+  if (partner.name) parts.push(partner.name);
+  if (partner.id !== undefined) parts.push(`PartnerID ${partner.id}`);
+  return parts.join(' / ');
+}
+
 function formatHumanReport(result) {
   if (result.command === 'doctor') {
     const lines = [
       `=== SteamPipe 环境体检 (${result.ready ? '就绪' : '存在缺失项'}) ===`,
       `项目根目录: ${result.project}`,
       `配置文件: ${result.config ?? '(无，使用命令行参数)'}`,
+    ];
+    const topPartner = formatPartnerLabel(result.partner);
+    if (topPartner) lines.push(`所属机构: ${topPartner}`);
+    lines.push(
       `本机配置: ${result.localConfig.path}${result.localConfig.exists ? ' (已加载)' : ' (未创建)'}`,
       `steamcmd: ${result.steamcmd.found ? `${result.steamcmd.path} [${result.steamcmd.source}]` : '未找到'}`,
-    ];
+    );
     for (const item of result.apps) {
       lines.push(`\n[App ${item.app} | AppID ${item.appid}] 模式=${item.buildMode} 就绪=${item.ready ? '是' : '否'}`);
+      const itemPartner = formatPartnerLabel(item.partner);
+      if (itemPartner && itemPartner !== topPartner) {
+        lines.push(`  所属机构: ${itemPartner}`);
+      }
       lines.push(`  构建账号: ${item.account.account ? `${item.account.account} (${item.account.source})` : '未配置'}`);
-      if (item.contentRoot) lines.push(`  内容目录: ${item.contentRoot}`);
+      if (item.contentRoot) {
+        lines.push(`  内容目录: ${item.contentRoot}`);
+      } else if (item.contentRootMode === 'runtime') {
+        lines.push('  内容目录: (未固定，运行时需传 --content-root)');
+      }
+      if (item.contentInspection) {
+        const ci = item.contentInspection;
+        lines.push(`  产物预检: ${ci.fileCount} 文件 / ${ci.mib} MiB (${ci.mb} MB)${ci.truncated ? ' [扫描已截断]' : ''}`);
+      }
       if (item.depots.length) lines.push(`  Depots: ${item.depots.join(', ')}`);
+      if (item.configuredBranch) {
+        lines.push(`  预设测试分支: ${item.configuredBranch}（仅作参考；上传需显式传 --set-live 或 --use-configured-branch）`);
+      }
       if (item.issues.length) lines.push(`  待处理项: ${item.issues.join('；')}`);
+      if (item.warnings?.length) lines.push(`  注意事项: ${item.warnings.join('；')}`);
     }
     if (result.guidance) lines.push(`\n${result.guidance}`);
     return lines.join('\n');
@@ -1217,6 +1471,13 @@ function formatHumanReport(result) {
       `Depot VDFs: ${result.depotVdfs.length ? result.depotVdfs.join(', ') : '(内联或无)'}`,
       `BuildOutput: ${result.buildOutput}`,
     ];
+    if (result.contentInspection) {
+      const ci = result.contentInspection;
+      lines.push(`产物预检: ${ci.fileCount} 文件 / ${ci.mib} MiB (${ci.mb} MB)${ci.truncated ? ' [扫描已截断]' : ''}`);
+    }
+    if (result.warnings?.length) {
+      lines.push(`注意事项: ${result.warnings.join('；')}`);
+    }
     if (result.timedOut) {
       lines.push(`\nsteamcmd 执行超过 ${result.timeoutSec} 秒已超时中止。请检查网络/代理连接、适当调大 --timeout，或直接复制以下命令到本机桌面终端运行：\n  ${result.manualCommand}`);
     } else if (result.authRequired) {
@@ -1231,6 +1492,10 @@ function formatHumanReport(result) {
     `App VDF: ${result.appBuildVdf}`,
     `BuildOutput: ${result.buildOutput}`,
   ];
+  if (result.manifestIds) {
+    const manifestText = Object.entries(result.manifestIds).map(([d, m]) => `${d}=${m}`).join(', ');
+    lines.push(`Manifest GID: ${manifestText}`);
+  }
   if (result.timedOut) {
     lines.push(`\nsteamcmd 执行超过 ${result.timeoutSec} 秒已超时中止。请检查网络/代理连接、适当调大 --timeout（如 --timeout 3600 或 0），或直接复制以下命令到本机桌面终端运行：\n  ${result.manualCommand}`);
   } else if (result.authRequired) {
@@ -1265,6 +1530,7 @@ export function parseCliArgs(argv) {
       'no-exec': { type: 'boolean' },
       execute: { type: 'boolean' },
       'set-live': { type: 'string' },
+      'use-configured-branch': { type: 'boolean' },
       'allow-vdf-setlive': { type: 'boolean' },
       timeout: { type: 'string' },
       json: { type: 'boolean' },
@@ -1309,6 +1575,7 @@ if (isMainModule()) {
         noExec: Boolean(values['no-exec']),
         execute: Boolean(values.execute),
         setLive: values['set-live'],
+        useConfiguredBranch: Boolean(values['use-configured-branch']),
         allowVdfSetLive: Boolean(values['allow-vdf-setlive']),
         timeout: values.timeout,
       });

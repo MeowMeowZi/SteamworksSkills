@@ -13,7 +13,7 @@ description: >-
 
 ## 确定项目与 App
 
-新配置建议放在项目根目录的 `steamworks.json` 或 `.agents/steamworks.json`，已有的 `.codex/steamworks.json` 与 `.claude/steamworks.json` 同样支持。配置记录 `apps`（每个别名对应已核实的整数 `appid`，可附 `label` 和关联主包的 `parent`）以及可选的 `contentDir`。只在用户要求配置时创建或更新配置文件。
+新配置建议放在项目根目录的 `steamworks.json` 或 `.agents/steamworks.json`，已有的 `.codex/steamworks.json` 与 `.claude/steamworks.json` 同样支持。配置记录 `apps`（每个别名对应已核实的整数 `appid`，可附 `label`、关联主包的 `parent` 和机构 `partner`）、可选的顶层默认 `partner`（`{ "id": <PartnerID>, "name": "<机构名>" }`）以及可选的 `contentDir`。只在用户要求配置时创建或更新配置文件。
 
 使用随技能附带的解析器 [resolve-apps.mjs](scripts/resolve-apps.mjs) 确认目标。执行前先基于已加载的当前 `SKILL.md` 所在目录定位 `scripts/resolve-apps.mjs` 的绝对路径，并将当前工作区（游戏项目）根目录传给 `--project`（不要依赖第三方客户端专用环境变量）。
 

@@ -17,6 +17,10 @@
       "pattern": "\\S",
       "description": "可选的本地 Steamworks 资料目录（相对项目根目录解析），包含 STEAM_RULES.md 与 apps/<别名>/。"
     },
+    "partner": {
+      "$ref": "#/$defs/partner",
+      "description": "可选的项目默认 Steamworks 所属机构信息（用于多组织账号视图核对）。"
+    },
     "apps": {
       "type": "object",
       "minProperties": 1,
@@ -48,6 +52,10 @@
             "minLength": 1,
             "pattern": "\\S",
             "description": "可选的关联主包别名，必须指向同一配置中另一个已定义的 App（不可自引用或形成循环）。"
+          },
+          "partner": {
+            "$ref": "#/$defs/partner",
+            "description": "可选的 App 级 Steamworks 所属机构信息（未设置时继承顶层 partner）。"
           },
           "build": {
             "type": "object",
@@ -205,6 +213,28 @@
               }
             }
           }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "partner": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "Steamworks 所属机构（Partner）标识，至少填写 id 或 name 之一。",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Steamworks PartnerID（正整数）。"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Steamworks 后台右上角显示的机构名称。"
         }
       }
     }

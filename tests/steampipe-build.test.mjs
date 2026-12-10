@@ -537,3 +537,207 @@ test('--timeout 校验、默认超时传递与 ETIMEDOUT 降级 manualCommand �
     assert.equal(recordedOpts[2].timeout, undefined);
   });
 });
+
+test('doctor 识别动态 contentRoot、partner、预设分支，以及产物调试残留预检与 exclusions 覆盖', () => {
+  withTempDir((dir) => {
+    const project = join(dir, 'proj_inspect');
+    const fakeSdk = join(dir, 'sdk');
+    const fakeSteamCmd = join(fakeSdk, 'builder', 'steamcmd.exe');
+    writeFile(fakeSteamCmd, 'exe');
+
+    const buildOut = join(project, 'Builds', 'DemoHash01');
+    writeFile(join(buildOut, 'ProjectC.exe'), '1234567890');
+    writeFile(join(buildOut, 'ProjectC_Data', 'data.bin'), 'abcdef');
+    writeFile(join(buildOut, 'ProjectC.pdb'), 'pdb');
+    writeFile(join(buildOut, 'ProjectC_BurstDebugInformation_DoNotShip', 'burst.txt'), 'burst');
+    writeFile(join(buildOut, 'ProjectC_BackUpThisFolder_ButDontShipItWithYourGame', 'bak.txt'), 'bak');
+
+    // 未固定 contentRoot、未配置 exclusions
+    writeJson(join(project, 'steamworks.json'), {
+      partner: { id: 391403, name: 'Chengdu Yuchu TechnologyCo., Ltd.' },
+      apps: {
+        demo: {
+          appid: 5601150,
+          build: {
+            branch: 'staging',
+            account: 'build_bot',
+            depots: {
+              5601151: { localPath: '*', depotPath: '.', recursive: true },
+            },
+          },
+        },
+      },
+    });
+
+    const runtimeDoctor = runSteamPipe({
+      command: 'doctor',
+      project,
+      app: 'demo',
+      steamcmd: fakeSdk,
+      platform: 'win32',
+      env: { STEAMWORKS_LOCAL_CONFIG: join(dir, 'none.json') },
+    });
+    assert.equal(runtimeDoctor.ready, true);
+    assert.deepEqual(runtimeDoctor.partner, { id: 391403, name: 'Chengdu Yuchu TechnologyCo., Ltd.' });
+    assert.equal(runtimeDoctor.apps[0].contentRootMode, 'runtime');
+    assert.equal(runtimeDoctor.apps[0].configuredBranch, 'staging');
+    assert.ok(runtimeDoctor.apps[0].warnings.some((w) => w.includes('--content-root')));
+
+    // 传入 --content-root 时检测未覆盖的调试残留
+    const uncoveredDoctor = runSteamPipe({
+      command: 'doctor',
+      project,
+      app: 'demo',
+      contentRoot: buildOut,
+      steamcmd: fakeSdk,
+      platform: 'win32',
+      env: { STEAMWORKS_LOCAL_CONFIG: join(dir, 'none.json') },
+    });
+    assert.equal(uncoveredDoctor.apps[0].contentRootMode, 'configured');
+    assert.equal(uncoveredDoctor.apps[0].contentInspection.fileCount, 5);
+    assert.equal(uncoveredDoctor.apps[0].contentInspection.detectedDebugArtifactCount, 3);
+    assert.equal(uncoveredDoctor.apps[0].contentInspection.uncoveredDebugArtifactCount, 3);
+    assert.ok(uncoveredDoctor.apps[0].warnings.some((w) => w.includes('未被 exclusions 覆盖')));
+
+    // 配置 exclusions 后覆盖所有调试残留，preview 也返回无告警预检结果
+    writeJson(join(project, 'steamworks.json'), {
+      partner: { id: 391403, name: 'Chengdu Yuchu TechnologyCo., Ltd.' },
+      apps: {
+        demo: {
+          appid: 5601150,
+          build: {
+            branch: 'staging',
+            account: 'build_bot',
+            exclusions: [
+              '*.pdb',
+              '*_BurstDebugInformation_DoNotShip/*',
+              '*_BackUpThisFolder_ButDontShipItWithYourGame/*',
+            ],
+            depots: {
+              5601151: { localPath: '*', depotPath: '.', recursive: true },
+            },
+          },
+        },
+      },
+    });
+
+    const coveredPreview = runSteamPipe({
+      command: 'preview',
+      project,
+      app: 'demo',
+      contentRoot: buildOut,
+      noExec: true,
+      env: { STEAMWORKS_LOCAL_CONFIG: join(dir, 'none.json') },
+    });
+    assert.equal(coveredPreview.contentInspection.fileCount, 5);
+    assert.equal(coveredPreview.contentInspection.detectedDebugArtifactCount, 3);
+    assert.equal(coveredPreview.contentInspection.uncoveredDebugArtifactCount, 0);
+    assert.equal(coveredPreview.warnings, undefined);
+
+    // 验证 CLI 人类可读报告包含机构、动态内容目录、产物预检及预设分支提示
+    const cliDoctor = runCli(
+      ['doctor', '--project', project, '--app', 'demo', '--steamcmd', fakeSteamCmd],
+      { STEAMWORKS_LOCAL_CONFIG: join(dir, 'none.json') }
+    );
+    assert.equal(cliDoctor.status, 0, cliDoctor.stderr);
+    assert.match(cliDoctor.stdout, /所属机构: Chengdu Yuchu TechnologyCo\., Ltd\. \/ PartnerID 391403/);
+    assert.match(cliDoctor.stdout, /内容目录: \(未固定，运行时需传 --content-root\)/);
+    assert.match(cliDoctor.stdout, /预设测试分支: staging/);
+  });
+});
+
+test('--use-configured-branch 显式复用配置分支并校验冲突、缺失与非 upload 禁用', () => {
+  withTempDir((dir) => {
+    const project = join(dir, 'proj_branch');
+    const steamcmdExe = join(dir, 'sdk', 'builder', 'steamcmd.exe');
+    writeFile(steamcmdExe, 'exe');
+    writeFile(join(project, 'Builds', 'app.exe'), 'bin');
+
+    writeJson(join(project, 'steamworks.json'), {
+      apps: {
+        game: {
+          appid: 480,
+          build: {
+            contentRoot: 'Builds',
+            branch: 'staging',
+            account: 'ci_builder',
+            depots: { 481: { localPath: '*', depotPath: '.' } },
+          },
+        },
+        nobranch: {
+          appid: 482,
+          build: {
+            contentRoot: 'Builds',
+            account: 'ci_builder',
+            depots: { 483: { localPath: '*', depotPath: '.' } },
+          },
+        },
+      },
+    });
+
+    // preview 中禁用
+    assert.throws(
+      () => runSteamPipe({
+        command: 'preview',
+        project,
+        app: 'game',
+        noExec: true,
+        useConfiguredBranch: true,
+        env: { STEAMWORKS_LOCAL_CONFIG: join(dir, 'none.json') },
+      }),
+      /仅允许在 upload --execute/
+    );
+
+    // 与 --set-live 冲突
+    assert.throws(
+      () => runSteamPipe({
+        command: 'upload',
+        project,
+        app: 'game',
+        execute: true,
+        setLive: 'beta',
+        useConfiguredBranch: true,
+        steamcmd: steamcmdExe,
+        env: { STEAMWORKS_LOCAL_CONFIG: join(dir, 'none.json') },
+      }),
+      /不能同时使用/
+    );
+
+    // 未配置 build.branch 时报错
+    assert.throws(
+      () => runSteamPipe({
+        command: 'upload',
+        project,
+        app: 'nobranch',
+        execute: true,
+        useConfiguredBranch: true,
+        steamcmd: steamcmdExe,
+        platform: 'win32',
+        env: { STEAMWORKS_LOCAL_CONFIG: join(dir, 'none.json') },
+      }),
+      /未在配置中设置 build\.branch/
+    );
+
+    // 正常复用 build.branch 并提取 Manifest GID
+    const res = runSteamPipe({
+      command: 'upload',
+      project,
+      app: 'game',
+      execute: true,
+      useConfiguredBranch: true,
+      steamcmd: steamcmdExe,
+      platform: 'win32',
+      env: { STEAMWORKS_LOCAL_CONFIG: join(dir, 'none.json') },
+      spawnFn: () => ({
+        status: 0,
+        stdout: 'Depot 481, manifest 210327235508749153\nBuildID 555666\nSuccessfully finished app build.',
+        stderr: '',
+      }),
+    });
+    assert.equal(res.success, true);
+    assert.equal(res.setLive, 'staging');
+    assert.equal(res.buildId, 555666);
+    assert.deepEqual(res.manifestIds, { 481: '210327235508749153' });
+    assert.match(readFileSync(res.appBuildVdf, 'utf8'), /"SetLive" "staging"/);
+  });
+});
