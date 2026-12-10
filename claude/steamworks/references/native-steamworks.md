@@ -80,3 +80,22 @@
 - 宣传图、截图类别、库资产和徽标位置按目标 App 的「图像资产」页查找。客户端图片和图标从「Steamworks 设置 → 安装」查找对应页。用实际资产、分类和位置回读。[商店图片](https://partner.steamgames.com/doc/store/assets/standard) · [库资产](https://partner.steamgames.com/doc/store/assets/libraryassets)
 - 标签向导、辅助功能向导与预定发行日期，从目标 App 的清单或当前后台标签进入。核对实际控件、项目证据及回读结果。[辅助功能](https://partner.steamgames.com/doc/accessibility_features)
 - 需要操作构建时，按当前 App 的 SteamPipe 入口核对 depot、内容目录和分支。上传、设置上线分支及商店发布分别用相应授权执行。[SteamPipe 构建上传](https://partner.steamgames.com/doc/sdk/upload)
+
+## 高风险操作二次确认
+
+以下 6 类操作不可由「更新或保存草稿」隐式触发。执行前必须向用户列出目标 App ID、当前机构及具体变更范围，并获得明确授权：
+
+1. 发布商店页更改（Publish Store Changes）
+2. 发布 Steamworks 应用设置（Publish Steamworks Settings）
+3. 提交商店页或构建审核（Submit for Review）
+4. 发布内容调查或商店标签更改
+5. 上传 SteamPipe 构建或设置上线分支（Set Build Live）
+6. 删除或清空现有图片、图像资产或已有语言条目
+
+## 差异与回读汇报格式
+
+写入前后与验收结果按如下字段结构汇报；不要将 HTTP 200 或「已保存」提示直接等同于持久化确认，同时将清单未勾选项与待核实项独立列出：
+
+| App | 页面 | 字段 | 语言 | 修改前现值 | 目标值 | 保存后回读值 | 结论 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `<alias/appid>` | `<page>` | `<field>` | `<lang>` | `<before>` | `<target>` | `<after>` | `已回读一致 / 已跳过(冲突) / 待补交 / 只读已核对` |

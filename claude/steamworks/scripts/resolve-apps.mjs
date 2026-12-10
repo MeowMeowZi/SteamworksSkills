@@ -15,9 +15,13 @@ function findConfig(project, explicit) {
   }
   const candidates = [
     'steamworks.json',
+    '.agents/steamworks.json',
     '.codex/steamworks.json',
     '.claude/steamworks.json',
-  ].filter((path) => existsSync(join(project, path)));
+  ].filter((path) => {
+    const full = join(project, path);
+    return existsSync(full) && statSync(full).isFile();
+  });
   if (candidates.length > 1) {
     throw new Error('发现多份项目配置，请用 --config 指定其中一份：' + candidates.join('、'));
   }
@@ -28,6 +32,9 @@ function parseProject(configFile) {
   const config = JSON.parse(readFileSync(configFile, 'utf8').replace(/^\uFEFF/, ''));
   if (!isMap(config) || !isMap(config.apps) || !Object.keys(config.apps).length) {
     throw new Error('steamworks.json 必须有非空的 apps 对象。');
+  }
+  if (config.$schema !== undefined && (typeof config.$schema !== 'string' || !config.$schema.trim())) {
+    throw new Error('$schema 需要非空文本。');
   }
   const seen = new Set();
   const apps = new Map();
@@ -49,6 +56,17 @@ function parseProject(configFile) {
       throw new Error('apps.' + app.key + '.parent 需要项目中另一个 App 的别名。');
     }
   }
+  for (const app of apps.values()) {
+    const trail = new Set([app.key]);
+    let cursor = app.parent;
+    while (cursor) {
+      if (trail.has(cursor)) {
+        throw new Error('apps.' + app.key + '.parent 存在循环引用。');
+      }
+      trail.add(cursor);
+      cursor = apps.get(cursor)?.parent;
+    }
+  }
   if (config.contentDir !== undefined && (typeof config.contentDir !== 'string' || !config.contentDir.trim())) {
     throw new Error('contentDir 需要非空的资料目录路径。');
   }
@@ -56,6 +74,7 @@ function parseProject(configFile) {
 }
 
 function selectApp(apps, token) {
+  if (!token.trim()) throw new Error('--app 不能为空。');
   if (apps.has(token)) return apps.get(token);
   if (!/^[1-9]\d*$/.test(token) || !isAppId(Number(token))) throw new Error('找不到 App 别名或有效 ID ' + token + '。');
   const appid = Number(token);
@@ -91,6 +110,7 @@ try {
       config: configFile,
       mode: values.app?.length ? 'selection' : 'inventory',
       contentDir: content,
+      rulesFile: content === undefined ? undefined : join(content, 'STEAM_RULES.md'),
       targets,
     }, null, 2));
   }

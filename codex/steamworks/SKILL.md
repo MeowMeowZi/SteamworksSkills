@@ -9,7 +9,7 @@ description: 为指定项目和 App 准备、核对或更新 Steamworks 商店�
 
 ## 确定项目和 App
 
-从项目根目录读取 `steamworks.json`，也支持 `.codex/steamworks.json` 和 `.claude/steamworks.json`。发现多份配置时按用户指定文件执行，脚本可用 `--config` 选择。用户要求配置时，在指定项目创建或更新其配置，使用用户提供或从 Steamworks 核实的 App ID。以下数字是占位值。
+从项目根目录读取 `steamworks.json`，也支持 `.agents/steamworks.json`、`.codex/steamworks.json` 和 `.claude/steamworks.json`。发现多份配置时按用户指定文件执行，脚本可用 `--config` 选择。用户要求配置时，在指定项目创建或更新其配置，使用用户提供或从 Steamworks 核实的 App ID。以下数字是占位值。
 
 ```json
 {

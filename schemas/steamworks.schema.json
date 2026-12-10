@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Steamworks Project Configuration",
+  "description": "用于将游戏项目绑定到 Steamworks App ID 及本地商店素材目录，与 resolve-apps.mjs 校验规则对齐。",
+  "type": "object",
+  "required": ["apps"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "minLength": 1,
+      "description": "可选的 JSON Schema 引用路径。"
+    },
+    "contentDir": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "可选的本地 Steamworks 资料目录（相对项目根目录解析），包含 STEAM_RULES.md 与 apps/<别名>/。"
+    },
+    "apps": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "按非纯数字别名映射项目关联的 Steamworks App；别名应仅包含字母、数字、下划线或连字符（与 resolve-apps.mjs 对齐）。",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^(?!\\d+$)[^\\s/\\\\]+$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["appid"],
+        "additionalProperties": false,
+        "properties": {
+          "appid": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295,
+            "description": "在 Steamworks 后台核实后的正整数 App ID（1 ~ 4294967295），且在当前配置中不可重复。"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "用于沟通和汇报的可读名称（例如：正式版、试玩版）。"
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "可选的关联主包别名，必须指向同一配置中另一个已定义的 App（不可自引用或形成循环）。"
+          }
+        }
+      }
+    }
+  }
+}

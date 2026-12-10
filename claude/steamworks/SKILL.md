@@ -9,7 +9,7 @@ description: 为指定项目和 App 准备、核对或更新 Steamworks 商店�
 
 ## 确定项目和 App
 
-新配置放在项目根目录的 `steamworks.json`，已有的 `.codex/steamworks.json` 或 `.claude/steamworks.json` 也可使用。配置记录 `apps`，每个别名对应已核实的 `appid`，可附 `label` 和用于识别关联 App 的 `parent`。`contentDir` 可选，相对路径从项目根目录解析。只在用户要求配置时创建或更新配置。
+新配置放在项目根目录的 `steamworks.json`，已有的 `.agents/steamworks.json`、`.codex/steamworks.json` 或 `.claude/steamworks.json` 也可使用。配置记录 `apps`，每个别名对应已核实的 `appid`，可附 `label` 和用于识别关联 App 的 `parent`。`contentDir` 可选，相对路径从项目根目录解析。只在用户要求配置时创建或更新配置。
 
 用随技能附带的解析器确认目标。可重复 `--app`，接受配置别名或数字 App ID。省略 `--app` 时只盘点配置。没有配置时仍可使用明确的数字 App ID。
 

@@ -1,0 +1,13 @@
+{
+  "name": "steamworks-skills",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=18.3.0"
+  },
+  "scripts": {
+    "sync": "node tools/sync-shared.mjs",
+    "check": "node tools/sync-shared.mjs --check",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "../schemas/steamworks.schema.json",
+  "apps": {
+    "game": {
+      "appid": 1234560,
+      "label": "正式版"
+    },
+    "demo": {
+      "appid": 1234570,
+      "label": "试玩版",
+      "parent": "game"
+    }
+  },
+  "contentDir": "Steamworks"
+}
